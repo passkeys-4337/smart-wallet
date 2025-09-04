@@ -13,6 +13,7 @@ import {
   parseAbi,
   toHex,
   encodeAbiParameters,
+  keccak256,
   Address,
   zeroAddress,
 } from "viem";
@@ -21,6 +22,7 @@ import { DEFAULT_USER_OP } from "@/libs/smart-wallet/service/userOps/constants";
 import { P256Credential, WebAuthn } from "@/libs/web-authn";
 import { ENTRYPOINT_ABI, ENTRYPOINT_ADDRESS, FACTORY_ABI } from "@/constants";
 import { smartWallet } from "@/libs/smart-wallet";
+import { alchemyTransport } from "@/constants/client";
 
 export class UserOpBuilder {
   public relayer: Hex = "0x061060a65146b3265C62fC8f3AE977c9B27260fF";
@@ -33,13 +35,13 @@ export class UserOpBuilder {
     this.chain = chain;
     this.publicClient = createPublicClient({
       chain,
-      transport: http(),
+      transport: alchemyTransport,
     });
 
     const walletClient = createWalletClient({
       account: this.relayer,
       chain,
-      transport: http(),
+      transport: alchemyTransport,
     });
 
     this.factoryContract = getContract({
@@ -230,7 +232,14 @@ export class UserOpBuilder {
   private async _calculateSmartWalletAddress(
     id: Hex,
   ): Promise<{ account: Address; publicKey: readonly [Hex, Hex] }> {
-    const user = await this.factoryContract.read.getUser([BigInt(id)]);
+    // Hash the ID to ensure it fits within 256-bit range for smart contract
+    const hashedId = keccak256(id);
+    const user = await this.factoryContract.read.getUser([BigInt(hashedId)]);
+    
+    if (user.account === "0x0000000000000000000000000000000000000000") {
+      throw new Error(`User with ID ${BigInt(hashedId)} not found in factory contract. Please ensure the user is properly registered before sending transactions.`);
+    }
+    
     return { account: user.account, publicKey: user.publicKey };
   }
 
